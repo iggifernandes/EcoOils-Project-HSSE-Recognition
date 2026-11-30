@@ -1,4 +1,5 @@
-// Code.gs v1.7.0 — EcoOils Project HSSE Recognition backend (Google Apps Script web app)
+// CODE.GS VERSION 1.8.0 - 2026-11-30 (adds ?f=counts: monthly reward counts only, for the HSSE Performance Tracker; paste this whole file, then Deploy > Manage deployments > pencil > New version)
+// EcoOils Project HSSE Recognition backend (Google Apps Script web app)
 // Deploy: Extensions > Apps Script (on iggifernandes@gmail.com) > paste this file > run setup() once >
 //   Project Settings > Script properties: add GEMINI_API_KEY (free Google AI Studio key) >
 //   Deploy > New deployment > Web app > Execute as: Me, Who has access: Anyone.
@@ -10,7 +11,7 @@ var COLS = ['id','createdAt','week','status','certNo','name','nick','role','ic',
 var EDITABLE = ['status','certNo','name','nick','role','ic','location','eventDate','observation','action','outcome',
   'category','certLang','certDate','certPara','hseNote','level','aiJson','handNote'];
 var IC_LIST = ['EcoOils','GSB','WEN','KKS','PBS'];
-var VERSION = 'v1.7.0';
+var VERSION = 'v1.8.0';
 
 /* ---------- Rewards: voucher stock and reward distribution (admin only) ---------- */
 var RW_NAME = 'Rewards';
@@ -302,7 +303,20 @@ function testAI() {
 }
 
 /* ---------- web app entry points ---------- */
+// counts only (no names, no photos, no vouchers): rewards issued per month, for the HSSE Performance Tracker
+function counts_() {
+  var months = {};
+  readTab_(RW_NAME, RW_COLS).forEach(function (r) {
+    if (String(r.status || 'Issued') !== 'Issued') return;
+    var m = String(r.date || '').slice(0, 7);
+    if (!/^\d{4}-\d{2}$/.test(m)) return;
+    months[m] = months[m] || { rewards: 0 };
+    months[m].rewards++;
+  });
+  return { ok: true, months: months };
+}
 function doGet(e) {
+  if (e && e.parameter && e.parameter.f === 'counts') return out_(counts_());
   return out_({ ok: true, version: VERSION, aiReady: !!prop_('GEMINI_API_KEY'), models: models_('full'), quickModels: models_('quick') });
 }
 
