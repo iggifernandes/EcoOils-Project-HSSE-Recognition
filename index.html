@@ -366,7 +366,7 @@ table.wk td.zero{color:#aaa}table.wk td.cur.zero{background:var(--errbg);color:#
 <script>
 /* ---------- constants (edit here) ---------- */
 const API_URL = 'https://script.google.com/macros/s/AKfycbx2wdQ_TGsu6Kfj8xk8Tjz8vuqvzdKTuKKlLZFb214dai5J32Kw781Z1DOZ9Amd3GNV/exec';
-const VERSION = 'v2.23.0', VERDATE = '2026-11-28';
+const VERSION = 'v2.24.0', VERDATE = '2026-12-01';
 const ICS = ['GSB','WEN','KKS','PBS'];
 const COMPANIES = ['EcoOils', ...ICS];
 const LOCS = ["ADMINISTRATION BUILDING", "BLOCK 6 B SOUTH EAST CORNER", "BLOCK 6B", "BLOCK 6B EAST GATE", "BOILER / CHIMNEY AREA", "CONTROL ROOM, MCC ROOM", "COOLING TOWER", "DDE TREATMENT PLANT (DTP)", "DIESEL TANK", "DIRTY COOLING TOWER", "DRY AND LIQUID CHEMICAL STORAGE", "ECOOILS WARE HOUSE", "EFFLUENT TREATMENT PLANT (ETP)", "ELECTRICAL SUBSTATION (PLN)", "EXTRACTION PLANT", "FA PLANT", "FIRE WATER PUMP HOUSE", "FIRE WATER TANK", "GSB OFFICE", "HEXANE AND DIESEL RECEIVING BAY", "HEXANE TANK", "KKS OFFICE", "LOADING/UNLOADING AREA (PUMP HOUSE)", "MCC BUILDING", "NORTH-WEST CORNER BLOCK 6A", "OFFICE VEHICLE PARKING AREA", "OIL POLISHING PLANT", "PBS OFFICE", "PIPE RACK", "PRE TREATMENT UNIT (PTU)", "RAW WATER PIT", "SCHEDULED & DOMESTIC WASTE SHED", "SECURITY BUILDING", "SECURITY POST", "SILO", "TANK FARM", "TRUCK PARKING AREA", "VAPOR ABSORPTION MACHINE (VAM) SHED", "WAREHOUSE", "WAREHOUSE BLOCK B", "WASTE WATER TREATMENT PLANT (WWTP)", "WATER TANK", "WATER TREATMENT PLANT (WTP) AND WATER TANKS", "WEIGHT BRIDGE", "WEN OFFICE", "WORKSHOP AREA"];
@@ -486,6 +486,8 @@ const M = {
  sending:['Sending…','Mengirim…','Menghantar…'],
  thanks:['Thank you. Reference','Terima kasih. Referensi','Terima kasih. Rujukan'],
  saved:['Saved','Tersimpan','Disimpan'],
+ copySaved:['{n} certificate copies saved in Drive (Certificates folder)','{n} salinan sertifikat disimpan di Drive (folder Certificates)','{n} salinan sijil disimpan di Drive (folder Certificates)'],
+ copyFail:['Certificate copy not saved: ','Salinan sertifikat tidak tersimpan: ','Salinan sijil tidak disimpan: '],
  pinMismatch:['PINs do not match','PIN tidak cocok','PIN tidak sepadan'],
  codeSent:['If the email is registered, a code was sent.','Jika email terdaftar, kode sudah dikirim.','Jika emel berdaftar, kod telah dihantar.'],
  pinSet:['PIN set. You can sign in now.','PIN diatur. Silakan masuk.','PIN ditetapkan. Sila log masuk.'],
@@ -957,6 +959,31 @@ async function saveRow(extra){
   const j = await admApi({action:'update', id:n.id, patch}); const i = ROWS.findIndex(r => r.id === n.id); if (i >= 0) ROWS[i] = j.row; cur = JSON.parse(JSON.stringify(j.row)); selectRow(n.id, true); toast(m('saved') + (j.row.rewardAdded ? ' · ' + rpf(j.row.rewardAdded) + ' voucher recorded in Rewards' : '')); return j.row;
 }
 async function prepPhotos(rows){ for (const r of rows) for (const id of [String(r.beforePhotos).split(',')[0], String(r.afterPhotos).split(',')[0]].filter(Boolean)) { try { await photoUri(id); } catch (e) {} } }
+/* ---------- keep a PDF copy of every printed certificate in Drive (Certificates folder) ---------- */
+function loadScript(src){ return new Promise((res, rej) => { const el = document.createElement('script'); el.src = src; el.onload = res; el.onerror = () => rej(new Error('Could not load ' + src)); document.head.appendChild(el); }); }
+async function loadPdfLibs(){ if (!window.html2canvas) await loadScript('html2canvas.min.js'); if (!(window.jspdf && window.jspdf.jsPDF)) await loadScript('jspdf.umd.min.js'); }
+async function saveCertCopies(rows){
+  try {
+    const els = [...document.querySelectorAll('#printRoot .cert')]; if (!els.length) return;
+    await loadPdfLibs();
+    const pr = $('#printRoot'), ps = pr.getAttribute('style'); pr.style.cssText = 'display:block;position:absolute;left:-9999px;top:0';
+    let n = 0, firstErr = '';
+    try {
+      for (let i = 0; i < els.length && i < rows.length; i++) {
+        const r = rows[i]; if (!r.certNo || (r.status !== 'Approved' && r.status !== 'Issued')) continue;
+        try {
+          const cv = await window.html2canvas(els[i], {scale: 2, backgroundColor: '#fff', useCORS: true, logging: false});
+          const pdf = new window.jspdf.jsPDF({orientation: 'landscape', unit: 'mm', format: 'a4'});
+          pdf.addImage(cv.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 297, 210);
+          await admApi({action: 'certSave', certNo: r.certNo, name: r.name, pdf: pdf.output('datauristring').split('base64,')[1]}, 90000);
+          n++;
+        } catch (e) { if (!firstErr) firstErr = e.message; }
+      }
+    } finally { if (ps == null) pr.removeAttribute('style'); else pr.setAttribute('style', ps); }
+    if (n) toast(m('copySaved').replace('{n}', n));
+    if (firstErr) toast(m('copyFail') + firstErr, true);
+  } catch (e) { toast(m('copyFail') + e.message, true); }
+}
 async function printRows(rows, kind){
   if (!rows.length) { toast('—', true); return; }
   toast(m('prep')); if (kind === 'card') await prepPhotos(rows);
@@ -967,6 +994,7 @@ async function printRows(rows, kind){
   if (document.fonts) { try { await document.fonts.load("20px Amalfi"); await document.fonts.ready; } catch (e) {} }
   const pr = $('#printRoot'), ps = pr.getAttribute('style'); pr.style.cssText = 'display:block;position:absolute;left:-9999px;top:0;visibility:hidden'; fitDoc(pr); if (ps == null) pr.removeAttribute('style'); else pr.setAttribute('style', ps);
   window.print();
+  if (kind === 'cert') await saveCertCopies(rows);
   if (kind === 'cert') { const ids = rows.filter(r => r.status === 'Approved').map(r => r.id); if (ids.length) askIssued(ids); }
 }
 let issuedIds = [];

@@ -1,4 +1,4 @@
-// CODE.GS VERSION 1.8.0 - 2026-11-30 (adds ?f=counts: monthly reward counts only, for the HSSE Performance Tracker; paste this whole file, then Deploy > Manage deployments > pencil > New version)
+// CODE.GS VERSION 1.9.0 - 2026-12-01 (adds certSave: a PDF copy of every printed certificate is saved in the Drive 'Certificates' folder; paste this whole file, then Deploy > Manage deployments > pencil > New version)
 // EcoOils Project HSSE Recognition backend (Google Apps Script web app)
 // Deploy: Extensions > Apps Script (on iggifernandes@gmail.com) > paste this file > run setup() once >
 //   Project Settings > Script properties: add GEMINI_API_KEY (free Google AI Studio key) >
@@ -11,7 +11,7 @@ var COLS = ['id','createdAt','week','status','certNo','name','nick','role','ic',
 var EDITABLE = ['status','certNo','name','nick','role','ic','location','eventDate','observation','action','outcome',
   'category','certLang','certDate','certPara','hseNote','level','aiJson','handNote'];
 var IC_LIST = ['EcoOils','GSB','WEN','KKS','PBS'];
-var VERSION = 'v1.8.0';
+var VERSION = 'v1.9.0';
 
 /* ---------- Rewards: voucher stock and reward distribution (admin only) ---------- */
 var RW_NAME = 'Rewards';
@@ -333,6 +333,7 @@ function doPost(e) {
       case 'login': return out_(login_(req));
       case 'logout': return out_({ ok: true });
       case 'adminCreate': requireStaff_(req); return out_(adminCreate_(req));
+      case 'certSave': requireStaff_(req); return out_(certSave_(req));
       case 'verify': return out_(verify_(req));
       case 'contactsList': requireStaff_(req); return out_(contactsList_());
       case 'ctSave': requireStaff_(req); return out_(ctSave_(req));
@@ -696,6 +697,23 @@ function delete_(r) {
     }
     return { ok: true, deleted: done };
   } finally { lock.releaseLock(); }
+}
+
+/* ---------- certificate copies: a PDF of every printed certificate goes to the Drive 'Certificates' folder ---------- */
+function certFolder_() {
+  var root = DriveApp.getFolderById(prop_('FOLDER_ID')), it = root.getFoldersByName('Certificates');
+  return it.hasNext() ? it.next() : root.createFolder('Certificates');
+}
+function certSave_(r) {
+  var no = s_(r.certNo, 40).replace(/[^A-Za-z0-9._-]/g, ''), nm = s_(r.name, 120).replace(/[^A-Za-z0-9 ._-]/g, '').trim();
+  if (!no) throw new Error('Certificate number missing');
+  var b64 = String(r.pdf || '');
+  if (!b64 || b64.length > 14000000) throw new Error('Certificate copy missing or too large');
+  var blob = Utilities.newBlob(Utilities.base64Decode(b64), 'application/pdf', no + ' - ' + (nm || 'certificate') + '.pdf');
+  var folder = certFolder_(), old = folder.getFilesByName(blob.getName());
+  while (old.hasNext()) old.next().setTrashed(true); // newest print replaces the older copy
+  var f = folder.createFile(blob);
+  return { ok: true, url: f.getUrl(), folder: folder.getUrl() };
 }
 
 /* ---------- certificate issued -> reward of Rp 100,000 recorded automatically ---------- */
